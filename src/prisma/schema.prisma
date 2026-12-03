@@ -1,0 +1,314 @@
+
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+
+model users {
+  id                 Int       @id @default(autoincrement())
+  name               String
+  username           String    @unique
+  password_hash      String
+  role               String
+  is_active          Boolean   @default(true)
+  failed_login_count Int       @default(0)
+  locked_until       DateTime?
+  created_at         DateTime  @default(now())
+
+  driver              drivers?
+  trips_created       trips[]
+  status_changes      trip_status_changes[]
+  expenses_created    expenses[]
+  invoices_created    invoices[]            @relation("invoice_created_by")
+  invoices_voided     invoices[]            @relation("invoice_voided_by")
+  payments_created    payments[]
+  services_created    services[]
+  maintenance_created maintenance_entries[]
+  audit_logs          audit_logs[]
+}
+
+model clients {
+  id          Int      @id @default(autoincrement())
+  name        String
+  phone       String
+  address     String?
+  notes       String?
+  is_archived Boolean  @default(false)
+  created_at  DateTime
+
+  receiver      receivers?
+  trips         trips[]
+  invoices      invoices[]
+  client_agents client_agents[]
+  services      services[]
+}
+
+model vehicles {
+  id                      Int       @id @default(autoincrement())
+  plate                   String    @unique
+  type                    String
+  capacity_tons           Decimal   @db.Decimal(6, 2)
+  year                    Int
+  status                  String    @default("active")
+  insurance_expiry        DateTime? @db.Date
+  registration_expiry     DateTime? @db.Date
+  service_interval_months Int       @default(6)
+  created_at              DateTime
+
+  trips_as_truck      trips[]               @relation("trip_truck")
+  trips_as_trailer    trips[]               @relation("trip_trailer")
+  expenses            expenses[]
+  services            services[]
+  maintenance_entries maintenance_entries[]
+}
+
+model drivers {
+  id               Int      @id @default(autoincrement())
+  user_id          Int?     @unique
+  name             String
+  phone            String
+  license_number   String   @unique
+  license_category String
+  license_expiry   DateTime @db.Date
+  created_at       DateTime
+
+  user  users?  @relation(fields: [user_id], references: [id])
+  trips trips[]
+}
+
+model trips {
+  id                     Int       @id @default(autoincrement())
+  client_id              Int
+  agent_id               Int?
+  receiver_id            Int?
+  truck_id               Int?
+  trailer_id             Int?
+  driver_id              Int?
+  loading_place          String
+  discharge_place        String
+  cargo                  String
+  expected_start_date    DateTime  @db.Date
+  actual_start_date      DateTime? @db.Date
+  expected_delivery_date DateTime  @db.Date
+  actual_delivery_date   DateTime? @db.Date
+  agreed_price           Decimal   @db.Decimal(12, 2)
+  status                 String    @default("planned")
+  start_odometer         Int?
+  end_odometer           Int?
+  cancel_reason          String?
+  created_by             Int
+  created_at             DateTime
+
+  client         clients               @relation(fields: [client_id], references: [id])
+  agent          client_agents?        @relation(fields: [agent_id], references: [id])
+  receiver       receivers?            @relation(fields: [receiver_id], references: [id])
+  truck          vehicles?             @relation("trip_truck", fields: [truck_id], references: [id])
+  trailer        vehicles?             @relation("trip_trailer", fields: [trailer_id], references: [id])
+  driver         drivers?              @relation(fields: [driver_id], references: [id])
+  creator        users                 @relation(fields: [created_by], references: [id])
+  status_changes trip_status_changes[]
+  expenses       expenses[]
+  invoice_lines  invoice_lines[]
+  services       services[]
+
+  @@index([client_id, expected_start_date])
+  @@index([truck_id, expected_start_date, expected_delivery_date])
+  @@index([trailer_id, expected_start_date, expected_delivery_date])
+  @@index([driver_id, expected_start_date, expected_delivery_date])
+  @@index([status])
+}
+
+model trip_status_changes {
+  id          Int      @id @default(autoincrement())
+  trip_id     Int
+  from_status String?
+  to_status   String
+  changed_by  Int
+  changed_at  DateTime
+
+  trip    trips @relation(fields: [trip_id], references: [id])
+  changer users @relation(fields: [changed_by], references: [id])
+}
+
+model expenses {
+  id                   Int      @id @default(autoincrement())
+  category             String
+  amount               Decimal  @db.Decimal(12, 2)
+  expense_date         DateTime @db.Date
+  trip_id              Int?
+  truck_id             Int?
+  maintenance_entry_id Int?     @unique
+  created_by           Int
+  created_at           DateTime
+
+  trip              trips?               @relation(fields: [trip_id], references: [id])
+  truck             vehicles?            @relation(fields: [truck_id], references: [id])
+  maintenance_entry maintenance_entries? @relation(fields: [maintenance_entry_id], references: [id])
+  creator           users                @relation(fields: [created_by], references: [id])
+}
+
+model invoices {
+  id          Int       @id @default(autoincrement())
+  number      String    @unique
+  client_id   Int
+  issue_date  DateTime  @db.Date
+  due_date    DateTime  @db.Date
+  total       Decimal   @db.Decimal(12, 2)
+  voided_at   DateTime?
+  voided_by   Int?
+  void_reason String?
+  created_by  Int
+  created_at  DateTime
+
+  client        clients         @relation(fields: [client_id], references: [id])
+  creator       users           @relation("invoice_created_by", fields: [created_by], references: [id])
+  voider        users?          @relation("invoice_voided_by", fields: [voided_by], references: [id])
+  invoice_lines invoice_lines[]
+  payments      payments[]
+}
+
+model invoice_lines {
+  id         Int     @id @default(autoincrement())
+  invoice_id Int
+  trip_id    Int?
+  service_id Int?
+  amount     Decimal @db.Decimal(12, 2)
+
+  invoice invoices  @relation(fields: [invoice_id], references: [id])
+  trip    trips?    @relation(fields: [trip_id], references: [id])
+  service services? @relation(fields: [service_id], references: [id])
+
+  @@unique([invoice_id, trip_id])
+  @@index([trip_id])
+  @@index([service_id])
+}
+
+model payments {
+  id           Int      @id @default(autoincrement())
+  invoice_id   Int
+  amount       Decimal  @db.Decimal(12, 2)
+  payment_date DateTime @db.Date
+  method       String
+  created_by   Int
+  created_at   DateTime
+
+  invoice invoices @relation(fields: [invoice_id], references: [id])
+  creator users    @relation(fields: [created_by], references: [id])
+}
+
+model client_agents {
+  id         Int      @id @default(autoincrement())
+  client_id  Int
+  name       String
+  role       String?
+  phone      String
+  created_at DateTime
+
+  client clients @relation(fields: [client_id], references: [id])
+  trips  trips[]
+}
+
+model receivers {
+  id                  Int      @id @default(autoincrement())
+  name                String
+  phone               String
+  address             String?
+  notes               String?
+  converted_client_id Int?     @unique
+  created_at          DateTime
+
+  converted_client clients? @relation(fields: [converted_client_id], references: [id])
+  trips            trips[]
+}
+
+model partners {
+  id         Int      @id @default(autoincrement())
+  name       String
+  type       String
+  phone      String
+  address    String?
+  notes      String?
+  created_at DateTime
+
+  services services[]
+}
+
+model containers {
+  id               Int       @id @default(autoincrement())
+  container_number String    @unique
+  size_ft          Int
+  type             String
+  cbm              Decimal   @db.Decimal(6, 2)
+  purchase_date    DateTime? @db.Date
+  purchase_price   Decimal?  @db.Decimal(12, 2)
+  status           String
+  location         String?
+  created_at       DateTime
+
+  services services[]
+}
+
+model services {
+  id            Int      @id @default(autoincrement())
+  client_id     Int
+  trip_id       Int?
+  service_type  String
+  container_id  Int?
+  vehicle_id    Int?
+  partner_id    Int?
+  start_date    DateTime @db.Date
+  end_date      DateTime @db.Date
+  description   String?
+  cost          Decimal  @default(0) @db.Decimal(12, 2)
+  selling_price Decimal  @db.Decimal(12, 2)
+  status        String   @default("planned")
+  created_by    Int
+  created_at    DateTime
+
+  client        clients         @relation(fields: [client_id], references: [id])
+  trip          trips?          @relation(fields: [trip_id], references: [id])
+  container     containers?     @relation(fields: [container_id], references: [id])
+  vehicle       vehicles?       @relation(fields: [vehicle_id], references: [id])
+  partner       partners?       @relation(fields: [partner_id], references: [id])
+  creator       users           @relation(fields: [created_by], references: [id])
+  invoice_lines invoice_lines[]
+
+  @@index([client_id, start_date])
+  @@index([trip_id])
+  @@index([container_id, start_date, end_date])
+  @@index([vehicle_id, start_date, end_date])
+}
+
+model maintenance_entries {
+  id         Int      @id @default(autoincrement())
+  vehicle_id Int
+  entry_date DateTime @db.Date
+  odometer   Int
+  notes      String?
+  created_by Int
+  created_at DateTime
+
+  expense expenses?
+  vehicle vehicles  @relation(fields: [vehicle_id], references: [id])
+  creator users     @relation(fields: [created_by], references: [id])
+}
+
+model audit_logs {
+  id          Int      @id @default(autoincrement())
+  user_id     Int
+  entity_type String
+  entity_id   Int
+  action      String
+  old_value   Json?    @db.Json
+  new_value   Json?    @db.Json
+  created_at  DateTime
+
+  user users @relation(fields: [user_id], references: [id])
+
+  @@index([entity_type, entity_id])
+}
