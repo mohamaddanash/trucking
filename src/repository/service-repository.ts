@@ -18,7 +18,7 @@ const serviceInclude = {
 
 // turns the database row into what the API sends back
 function formatService(service: any): SavedService {
-    const isInvoiced = (service.invoice_lines ?? []).some((line: any) => line.invoices?.voided_at === null);
+    const isInvoiced = (service.invoice_lines ?? []).some((line: any) => line.invoice?.voided_at === null);
 
     const cost = Number(service.cost);
     const sellingPrice = Number(service.selling_price);

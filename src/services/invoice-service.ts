@@ -2,6 +2,7 @@ import PDFDocument from "pdfkit";
 import { InvoiceRepository, toCents, fromCents } from "@/repository/invoice-repository";
 import { ClientRepository } from "@/repository/client-repository";
 import { toDateString } from "@/lib/dates";
+import { badRequest, conflict, notFound } from "@/lib/errors";
 import {
     Invoice,
     InvoiceFilters,
@@ -25,45 +26,45 @@ export class InvoiceService {
         const serviceIds = [...new Set(data.service_ids)];
 
         if (tripIds.length === 0 && serviceIds.length === 0) {
-            throw new Error("invoice is emty");
+            throw badRequest("VALIDATION_ERROR", "An invoice needs at least one trip or service");
         }
 
         const client = await ClientRepository.getClientById(data.client_id);
         if (!client) {
-            throw new Error(`Client with ${data.client_id} is not found`);
+            throw notFound(`Client ${data.client_id} not found`);
         }
 
         // due date = issue date + 30 days if not sent
         const dueDate = data.due_date ?? addDays(data.issue_date, 30);
         if (dueDate < data.issue_date) {
-            throw new Error("The due was before the issue");
+            throw badRequest("VALIDATION_ERROR", "due_date is before issue_date");
         }
 
         // trips: must exist, be of this client, and be delivered
         const trips = await InvoiceRepository.getTripsByIds(tripIds);
         if (trips.length !== tripIds.length) {
-            throw new Error("This trip is not found");
+            throw notFound("One or more trips were not found");
         }
         for (const trip of trips) {
-            if (trip.client_id !== data.client_id) throw new Error("That is not the same client");
-            if (trip.status !== "delivered") throw new Error("This trip is not delivered");
+            if (trip.client_id !== data.client_id) throw conflict("NOT_SAME_CLIENT", `Trip ${trip.id} belongs to another client`);
+            if (trip.status !== "delivered") throw conflict("TRIP_NOT_DELIVERED", `Trip ${trip.id} is ${trip.status}, not delivered`);
         }
 
         //  services: must exist, be of this client, and be done
         const services = await InvoiceRepository.getServicesByIds(serviceIds);
         if (services.length !== serviceIds.length) {
-            throw new Error("This service is not found");
+            throw notFound("One or more services were not found");
         }
         for (const service of services) {
-            if (service.client_id !== data.client_id) throw new Error("That is not the same client");
-            if (service.status !== "done") throw new Error("This service is not done");
+            if (service.client_id !== data.client_id) throw conflict("NOT_SAME_CLIENT", `Service ${service.id} belongs to another client`);
+            if (service.status !== "done") throw conflict("SERVICE_NOT_DONE", `Service ${service.id} is ${service.status}, not done`);
         }
 
         // a trip or service can be on only one non-void invoice
         const invoicedTrips = await InvoiceRepository.findInvoicedTripIds(tripIds);
         const invoicedServices = await InvoiceRepository.findInvoicedServiceIds(serviceIds);
         if (invoicedTrips.length > 0 || invoicedServices.length > 0) {
-            throw new Error("Already invoiced");
+            throw conflict("ALREADY_INVOICED", "A trip or service is already on another invoice", { trip_ids: invoicedTrips, service_ids: invoicedServices });
         }
 
         // one line per trip and per service, total fixed now
@@ -148,7 +149,7 @@ export class InvoiceService {
     static async getInvoiceById(id: number): Promise<SavedInvoice> {
         const invoice = await InvoiceRepository.getInvoiceById(id);
         if (!invoice) {
-            throw new Error("The invoice is not found");
+            throw notFound("Invoice not found");
         }
         return invoice;
     }
@@ -158,12 +159,12 @@ export class InvoiceService {
         const invoice = await this.getInvoiceById(id);
 
         if (invoice.status === "void") {
-            throw new Error("Already voided");
+            throw conflict("INVOICE_VOID", "This invoice is already void");
         }
 
         // an invoice with payments can't be voided (delete the payments first)
         if (invoice.payments.length > 0) {
-            throw new Error("Has payments , so couldn't be voided");
+            throw conflict("HAS_PAYMENTS", "Delete the payments before voiding this invoice");
         }
 
         return await InvoiceRepository.voidInvoice(id, reason, userId);
@@ -180,16 +181,16 @@ export class InvoiceService {
         const invoice = await this.getInvoiceById(invoiceId);
 
         if (invoice.status === "void") {
-            throw new Error("invoice void");
+            throw conflict("INVOICE_VOID", "Can not pay a void invoice");
         }
 
         if (toCents(data.amount) <= 0) {
-            throw new Error("invalid amount");
+            throw badRequest("VALIDATION_ERROR", "amount must be greater than 0");
         }
 
         // can't pay more than what is left
         if (toCents(data.amount) > toCents(invoice.balance)) {
-            throw new Error("Payment exceed balance");
+            throw conflict("PAYMENT_EXCEEDS_BALANCE", `Payment is more than the balance (${invoice.balance})`);
         }
 
         const payment = await InvoiceRepository.createPayment(invoiceId, data, userId);
@@ -202,7 +203,7 @@ export class InvoiceService {
     static async deletePayment(paymentId: number, userId: number): Promise<void> {
         const payment = await InvoiceRepository.getPaymentById(paymentId);
         if (!payment) {
-            throw new Error("Not found");
+            throw notFound("Payment not found");
         }
 
         await InvoiceRepository.deletePayment(payment, userId);

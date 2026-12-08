@@ -1,8 +1,5 @@
-import { prisma } from "@/lib/db";import { error } from "console";
 import { NextRequest, NextResponse } from "next/server";
-import z from "zod";
 import { UserValidationSchema } from "@/types/user";
-import { UserRepository } from "@/repository/user-repository";
 import { UserService } from "@/services/user-service";
 
 //POST /API/USERS (contractor) => handles request and resp validation, formatting , handling errors and responses
@@ -24,7 +21,7 @@ export async function POST(request: NextRequest) {
 
         return NextResponse.json({ user }, { status: 201 });
     }catch (err: any) {
-        if (err.message?.includes("Unique constraint failed")) {
+        if (err.message?.includes("Unique constraint failed") || err.message?.includes("duplicated")) {
             return NextResponse.json(
                 { error: "Failed to create user, it already exists" },
                 { status: 409 }

@@ -21,7 +21,7 @@ const invoiceInclude = {
             trip: {
                 select: { expected_start_date: true, actual_start_date: true, loading_place: true, discharge_place: true },
             },
-            services: {
+            service: {
                 select: { service_type: true, start_date: true, end_date: true, description: true },
             },
         },
@@ -49,13 +49,13 @@ function formatPayment(payment: any): SavedPayment {
 function formatLine(line: any): InvoiceLine {
     let description = "";
 
-    if (line.trips) {
-        const day = line.trips.actual_start_date ?? line.trips.expected_start_date;
-        description = `${toLebaneseDate(day)} ${line.trips.loading_place} -> ${line.trips.discharge_place}`;
-    } else if (line.services) {
-        const type = line.services.service_type.replace("_", " ");
-        description = `${toLebaneseDate(line.services.start_date)} - ${toLebaneseDate(line.services.end_date)} ${type}`;
-        if (line.services.description) description += ` (${line.services.description})`;
+    if (line.trip) {
+        const day = line.trip.actual_start_date ?? line.trip.expected_start_date;
+        description = `${toLebaneseDate(day)} ${line.trip.loading_place} -> ${line.trip.discharge_place}`;
+    } else if (line.service) {
+        const type = line.service.service_type.replace("_", " ");
+        description = `${toLebaneseDate(line.service.start_date)} - ${toLebaneseDate(line.service.end_date)} ${type}`;
+        if (line.service.description) description += ` (${line.service.description})`;
     }
 
     return {
@@ -200,7 +200,7 @@ export class InvoiceRepository {
     static async findInvoicedTripIds(ids: number[]): Promise<number[]> {
         if (ids.length === 0) return [];
         const lines = await prisma.invoice_lines.findMany({
-            where: { trip_id: { in: ids }, invoices: { voided_at: null } },
+            where: { trip_id: { in: ids }, invoice: { voided_at: null } },
             select: { trip_id: true },
         });
         return lines.map((line) => line.trip_id!);
@@ -209,7 +209,7 @@ export class InvoiceRepository {
     static async findInvoicedServiceIds(ids: number[]): Promise<number[]> {
         if (ids.length === 0) return [];
         const lines = await prisma.invoice_lines.findMany({
-            where: { service_id: { in: ids }, invoices: { voided_at: null } },
+            where: { service_id: { in: ids }, invoice: { voided_at: null } },
             select: { service_id: true },
         });
         return lines.map((line) => line.service_id!);

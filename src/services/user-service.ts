@@ -1,7 +1,6 @@
 import { UserRepository } from "@/repository/user-repository";
 import { User, SafeUser , UpdateUser } from "@/types/user";
 import bcrypt from "bcryptjs";
-import { error } from "console";
 
 export class UserService {
     static async createUser(data: User): Promise<SafeUser> {
@@ -10,9 +9,9 @@ export class UserService {
             throw new Error("This user name is duplicated");
         }
         
-        const hasedpass = await bcrypt.hash(data.password, 10);
+        const hashedPassword = await bcrypt.hash(data.password, 10);
 
-        return await UserRepository.createUser(data);
+        return await UserRepository.createUser(data, hashedPassword);
     }
 
     ///get all the users

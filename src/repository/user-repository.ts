@@ -5,15 +5,17 @@ import { User ,Role , SafeUser} from "@/types/user";
 
 export class UserRepository {
     //create the user
-    static async createUser(data: User): Promise<SafeUser> {  
+    // passwordHash is the bcrypt hash made by the service, never the plain password
+    static async createUser(data: User, passwordHash: string): Promise<SafeUser> {
         const user = await prisma.users.create({
             data: {
                 name: data.name,
                 username: data.username,
-                password_hash: data.password, // hon aslon hiye hash
+                password_hash: passwordHash,
                 role: data.role,
                 created_at: new Date(),
             },
+            select: userSelectFields,
         });
         return user as SafeUser; // a3tine el return metel el safe user
     }
@@ -39,16 +41,13 @@ export class UserRepository {
         return user as SafeUser | null
     }
 
-    // get the user by username 
-    static async getUserByName(username : string){ 
+    // get the user by username (null when nobody has this username)
+    static async getUserByName(username : string) : Promise<SafeUser | null> {
         const user = await prisma.users.findUnique({
             where : {username},
             select : userSelectFields
         })
-        if(!user){
-            throw new Error("This user doesnt exist")
-        }
-        return user as SafeUser
+        return user as SafeUser | null
     }
 
     //update the user by id 
@@ -64,7 +63,10 @@ export class UserRepository {
 
     //update the user by name 
     static async updateUserByName(username : string , data : any) : Promise<SafeUser> {
-        await this.getUserByName(username)
+        const existing = await this.getUserByName(username)
+        if(!existing){
+            throw new Error("This user doesnt exist")
+        }
         const user = await prisma.users.update({
             where : {username},
             data : data, 
