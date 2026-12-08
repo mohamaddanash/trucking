@@ -8,7 +8,8 @@
     "build": "prisma generate && next build",
     "start": "next start",
     "lint": "eslint",
-    "postinstall": "prisma generate"
+    "postinstall": "prisma generate",
+    "test:e2e": "node scripts/e2e-slice.mjs"
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.10.1",
