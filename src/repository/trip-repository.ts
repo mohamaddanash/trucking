@@ -24,7 +24,7 @@ const sortableFields = ["id", "expected_start_date", "expected_delivery_date", "
 
 // turns the database row into what the API sends back
 function formatTrip(trip: any): SavedTrip {
-    const isInvoiced = (trip.invoice_lines ?? []).some((line: any) => line.invoices?.voided_at === null);
+    const isInvoiced = (trip.invoice_lines ?? []).some((line: any) => line.invoice?.voided_at === null);
 
     const distance =
         trip.start_odometer !== null && trip.end_odometer !== null
