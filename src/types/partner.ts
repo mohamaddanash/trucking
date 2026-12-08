@@ -1,5 +1,5 @@
 import z from "zod"
-export const partnertypes = ["clearence","shipping","equipment","other"]
+export const partnertypes = ["clearance","shipping","equipment","other"] as const
 export const PartnerValidationSchema = z.object({
     name : z.string().trim().min(3).max(20),
     type : z.enum(partnertypes),
