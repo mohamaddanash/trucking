@@ -4,6 +4,7 @@ import { ReceiverRepository } from "@/repository/receiver-repository";
 import { VehicleRepository } from "@/repository/vehicle-repository";
 import { DriverRepository } from "@/repository/driver-repository";
 import { todayInBeirut } from "@/lib/dates";
+import { AppError, badRequest, conflict, notFound } from "@/lib/errors";
 import {
     Trip,
     TripUpdate,
@@ -90,7 +91,7 @@ export class TripService {
     static async getTripById(id: number): Promise<SavedTrip> {
         const trip = await TripRepository.getTripById(id);
         if (!trip) {
-            throw new Error("Not found");
+            throw notFound("Trip not found");
         }
         return trip;
     }
@@ -100,7 +101,7 @@ export class TripService {
         const trip = await this.getTripById(id);
 
         if (trip.is_invoiced) {
-            throw new Error("Already invoiced");
+            throw conflict("ALREADY_INVOICED", "This trip is on an invoice and can no longer be edited");
         }
 
         // the trip as it will be after the change
@@ -134,7 +135,7 @@ export class TripService {
 
         // only planned or assigned trips (so a broken truck can be replaced)
         if (trip.status !== "planned" && trip.status !== "assigned") {
-            throw new Error("invalid status changed");
+            throw conflict("INVALID_STATUS_CHANGE", `A ${trip.status} trip can not be assigned`);
         }
 
         await this.checkVehicle(data.truck_id, "truck");
@@ -170,12 +171,12 @@ export class TripService {
         // planned or assigned -> cancelled : we need a reason
         if (data.to_status === "cancelled" && (trip.status === "planned" || trip.status === "assigned")) {
             if (!data.cancel_reason) {
-                throw new Error("cancel reson required");
+                throw badRequest("CANCEL_REASON_REQUIRED", "cancel_reason is required to cancel a trip");
             }
             return await TripRepository.changeStatus(id, trip.status, "cancelled", { cancel_reason: data.cancel_reason }, userId);
         }
 
-        throw new Error("invalid status change");
+        throw conflict("INVALID_STATUS_CHANGE", `Can not change a trip from ${trip.status} to ${data.to_status}`);
     }
 
     /////////STATUS HISTORY OF A TRIP 
@@ -203,7 +204,7 @@ export class TripService {
 
         const trip = await TripRepository.getDriverTripById(driverId, tripId);
         if (!trip) {
-            throw new Error("not found");
+            throw notFound("Trip not found");
         }
         return trip;
     }
@@ -214,7 +215,7 @@ export class TripService {
 
         const trip = await this.getTripById(tripId);
         if (trip.driver_id !== driverId) {
-            throw new Error("not found");
+            throw notFound("Trip not found");
         }
 
         this.checkOdometer(trip, data);
@@ -228,33 +229,33 @@ export class TripService {
     /////////CHECKS FOR CREATE AND EDIT
     private static async checkTripRules(data: TripRulesData): Promise<void> {
         if (data.expected_delivery_date < data.expected_start_date) {
-            throw new Error("delivery is before the start");
+            throw badRequest("VALIDATION_ERROR", "expected_delivery_date is before expected_start_date");
         }
 
         if (Number(data.agreed_price) <= 0) {
-            throw new Error("Error in the price");
+            throw badRequest("VALIDATION_ERROR", "agreed_price must be greater than 0");
         }
 
         const client = await ClientRepository.getClientById(data.client_id);
         if (!client) {
-            throw new Error(`The client with id : ${data.client_id} is not found`);
+            throw notFound(`Client ${data.client_id} not found`);
         }
         if (client.is_archived) {
-            throw new Error("This client is archived");
+            throw conflict("CLIENT_ARCHIVED", "This client is archived");
         }
 
         // the agent must work for this client
         if (data.agent_id) {
             const agent = await TripRepository.getAgentById(data.agent_id);
             if (!agent || agent.client_id !== data.client_id) {
-                throw new Error("This agent is not for this client");
+                throw conflict("AGENT_NOT_OF_CLIENT", "This agent does not belong to the trip's client");
             }
         }
 
         if (data.receiver_id) {
             const receiver = await ReceiverRepository.getReceiverById(data.receiver_id);
             if (!receiver) {
-                throw new Error("The receiver is not found");
+                throw notFound("Receiver not found");
             }
         }
     }
@@ -263,13 +264,13 @@ export class TripService {
     private static async checkVehicle(vehicleId: number, type: "truck" | "trailer"): Promise<void> {
         const vehicle = await VehicleRepository.getVehicleById(vehicleId);
         if (!vehicle) {
-            throw new Error("This vehicle is not found");
+            throw notFound(`Vehicle ${vehicleId} not found`);
         }
         if (vehicle.type !== type) {
-            throw new Error("Wrong vehicle type");
+            throw conflict("WRONG_VEHICLE_TYPE", `Vehicle ${vehicle.plate} is a ${vehicle.type}, not a ${type}`);
         }
         if (vehicle.status !== "active") {
-            throw new Error("vehicle not activve");
+            throw conflict("VEHICLE_NOT_ACTIVE", `Vehicle ${vehicle.plate} is ${vehicle.status}`);
         }
     }
 
@@ -277,10 +278,10 @@ export class TripService {
     private static async checkLicense(driverId: number, untilDate: string): Promise<void> {
         const driver = await DriverRepository.getDriverById(driverId);
         if (!driver) {
-            throw new Error("This driver is not found");
+            throw notFound(`Driver ${driverId} not found`);
         }
         if (driver.license_expiry < untilDate) {
-            throw new Error("license expired");
+            throw conflict("LICENSE_EXPIRED", `Driver license expires on ${driver.license_expiry}, before ${untilDate}`);
         }
     }
 
@@ -288,7 +289,7 @@ export class TripService {
     private static async checkOverlap(trip: SavedTrip): Promise<void> {
         const period = getBusyPeriod(trip);
 
-        const conflict = await TripRepository.findOverlappingTrip(
+        const overlapping = await TripRepository.findOverlappingTrip(
             trip.id,
             trip.truck_id,
             trip.trailer_id,
@@ -297,22 +298,22 @@ export class TripService {
             period.end
         );
 
-        if (conflict) {
-            throw new Error("trip overlap");
+        if (overlapping) {
+            throw conflict("TRIP_OVERLAP", `The truck, trailer or driver is already busy on trip ${overlapping.id}`, { trip_id: overlapping.id });
         }
     }
 
     /////////END ODOMETER CAN'T BE LOWER THAN START
     private static checkOdometer(trip: SavedTrip, data: Odometer): void {
         if (data.start_odometer === undefined && data.end_odometer === undefined) {
-            throw new Error("validation error");
+            throw badRequest("VALIDATION_ERROR", "Send start_odometer or end_odometer");
         }
 
         const start = data.start_odometer ?? trip.start_odometer;
         const end = data.end_odometer ?? trip.end_odometer;
 
         if (start !== null && end !== null && end < start) {
-            throw new Error("odometer end before the start");
+            throw badRequest("ODOMETER_END_BEFORE_START", "end_odometer is lower than start_odometer");
         }
     }
 
@@ -320,7 +321,7 @@ export class TripService {
     private static async getDriverIdOfUser(userId: number): Promise<number> {
         const driver = await DriverRepository.getDriverByUserId(userId);
         if (!driver) {
-            throw new Error("Driver not linked");
+            throw new AppError(403, "FORBIDDEN", "This user is not linked to a driver");
         }
         return driver.id;
     }
