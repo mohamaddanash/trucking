@@ -21,11 +21,11 @@ export async function POST(request: NextRequest) {
 
         const partner = await PartnerService.createpartner(parseddata.data);
         return NextResponse.json({ partner }, { status: 201 });
-    } catch (err: any) {
+    } catch (err) {
         if (err instanceof SyntaxError) {
             return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
         }
-        if (err.message?.includes("Unique constraint failed")) {
+        if (err instanceof Error && err.message.includes("Unique constraint failed")) {
             return NextResponse.json(
                 { error: "Partner already exists" },
                 { status: 409 }

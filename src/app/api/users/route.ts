@@ -1,4 +1,4 @@
-import { prisma } from "@/lib/db";import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { UserValidationSchema } from "@/types/user";
 import { UserService } from "@/services/user-service";
 
